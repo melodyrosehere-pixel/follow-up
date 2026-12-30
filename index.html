@@ -146,8 +146,25 @@ body {
 .btn-secondary { background: var(--gray-100); color: var(--gray-700); }
 .btn-danger { background: var(--danger-light); color: var(--danger); }
 .btn-booked { background: var(--booked); color: white; }
+.btn-todo { background: linear-gradient(135deg, #d97706, #b45309); color: white; }
+.btn-todo:active { transform: scale(0.98); }
 .btn-sm { padding: 6px 12px; font-size: 13px; width: auto; }
 
+/* 自定义待办项 */
+.ct-item .todo-title { word-break: break-word; white-space: pre-wrap; }
+.ct-item .ct-del-btn {
+  flex-shrink: 0;
+  width: 30px; height: 30px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--danger-light);
+  color: var(--danger);
+}
 /* 患者卡片 */
 .patient-card {
   background: white;
@@ -645,9 +662,6 @@ body {
   <div id="subtab-pending">
     <div id="todoStats"></div>
     <div id="reminderBanner"></div>
-    <div style="display:flex; gap:8px; margin-bottom:12px;">
-      <button class="btn btn-secondary" onclick="openBatchDoneModal()" style="flex:1; font-size:13px; padding:9px;">✅ 批量完成（按日期）</button>
-    </div>
     <div class="filter-tags" id="todoFilters">
       <div class="filter-tag active" onclick="setTodoFilter('all', this)">全部</div>
       <div class="filter-tag" onclick="setTodoFilter('today', this)">今日到期</div>
@@ -662,6 +676,10 @@ body {
     <div style="display:flex; gap:8px; margin-bottom:12px;">
       <button class="btn btn-booked" onclick="openBookingModal()">+ 新增预约</button>
     </div>
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <button class="btn btn-todo" onclick="openCustomTodoModal()">📝 记录待办事项</button>
+    </div>
+    <div id="customTodoList"></div>
     <div id="bookedStats"></div>
     <div id="bookedList"></div>
   </div>
@@ -669,13 +687,6 @@ body {
 
 <!-- 患者管理 -->
 <div id="tab-patients" class="content">
-  <div class="card" style="padding:10px;">
-    <div style="display:flex; gap:8px; align-items:center;">
-      <button class="btn btn-primary" onclick="importExcelData()" style="flex:1; padding:9px; font-size:14px;">📥 导入Excel数据(108条)</button>
-      <button class="btn btn-secondary" onclick="clearAllData()" style="flex:1; padding:9px; font-size:14px;">🗑️ 清空数据</button>
-    </div>
-    <div id="importResult" style="margin-top:8px; font-size:13px;"></div>
-  </div>
   <div class="search-box">
     <span class="search-icon">🔍</span>
     <input type="text" id="searchInput" placeholder="搜索患者编号或组别..." oninput="renderPatients()">
@@ -724,7 +735,8 @@ body {
       <span style="color:#9333ea">● 4组：</span>试戴基线 → 软镜1周 → 软镜1月 → 3月 → 6月 → 取镜基线 → 9月 → 12月<br>
       <br>
       <strong>计算规则：</strong><br>
-      1周=7天，1月=30天，3月=90天，6月=164天(5月+2周)，9月=270天，12月=360天<br>
+      <span style="color:#16a34a">● 软镜1周复查/软镜1月复查：</span>均以<strong>实际试戴日期</strong>起算（软镜1周=实际试戴日期+7天，软镜1月=实际试戴日期+30天）<br>
+      3月=90天，6月=164天(5月+2周)，9月=270天，12月=360天<br>
       <span style="color:#ea580c">● 3组9月/12月复查：</span>从<strong>取镜基线</strong>（第一个基线）起算（9月=取镜基线+270天，12月=取镜基线+360天，随访共1年）<br>
       <span style="color:#9333ea">● 4组9月/12月复查：</span>从<strong>试戴基线</strong>（第一个基线）起算（9月=试戴基线+270天，12月=试戴基线+360天，随访共1年）<br>
       <br>
@@ -736,16 +748,6 @@ body {
       · 3月/9月复查：眼轴、BCVA、小瞳验光、角膜、视力<br>
       · 基线/6月/12月复查：OCT、BCVA、散瞳验光、眼位
     </div>
-  </div>
-
-  <div class="card">
-    <div style="font-size:14px; font-weight:600; color:var(--gray-700); margin-bottom:10px;">📥 批量导入数据</div>
-    <div style="font-size:12px; color:var(--gray-500); margin-bottom:12px;">从腾讯文档表格导入的108条患者数据（含序号、姓名、组别、基线时间、1周/1月复查实际日期）</div>
-    <div style="display:flex; gap:8px;">
-      <button class="btn btn-primary" onclick="importExcelData()" style="flex:1;">导入Excel数据(108条)</button>
-      <button class="btn btn-secondary" onclick="clearAllData()" style="flex:1;">清空全部数据</button>
-    </div>
-    <div id="importResult" style="margin-top:10px; font-size:13px;"></div>
   </div>
 
   <div class="card">
@@ -799,6 +801,22 @@ body {
       <button class="modal-close" onclick="closeModal('examModal')">✕</button>
     </div>
     <div id="examBody"></div>
+  </div>
+</div>
+
+<!-- 新增待办事项弹窗 -->
+<div class="modal-overlay" id="customTodoModal" onclick="if(event.target===this)closeModal('customTodoModal')">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">📝 记录待办事项</div>
+      <button class="modal-close" onclick="closeModal('customTodoModal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label>待办内容 *</label>
+      <textarea id="customTodoContent" placeholder="例如：给 1-刘子畅 打电话确认复查时间" style="min-height:90px;"></textarea>
+      <div style="font-size:12px; color:var(--gray-500); margin-top:6px;">保存后直接显示在「本周已约」页面，打开即可看到。</div>
+    </div>
+    <button class="btn btn-primary" onclick="saveCustomTodo()">保存待办</button>
   </div>
 </div>
 
@@ -907,6 +925,8 @@ const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '�
 // ============ 本地存储（IndexedDB 主存储 + localStorage 兜底）============
 const STORAGE_KEY = 'clinical_followup_patients_v2';
 const BOOKING_KEY = 'clinical_followup_bookings_v2';
+const CUSTOM_TODO_KEY = 'clinical_followup_custom_todos_v1';   // 个人待办事项（独立存储，不影响 patients/bookings）
+const CUSTOM_TODO_SERVER_KEY = 'custom_todos';                  // Supabase app_data 中的 key
 const BACKUP_KEY = 'clinical_followup_backup_v2';
 const BACKUP_TIMESTAMP_KEY = 'clinical_followup_backup_ts_v2';
 const EXPORT_TS_KEY = 'clinical_followup_export_ts_v2';
@@ -1016,13 +1036,30 @@ function saveBookings(bookings) {
   markDirty();
 }
 
+// ---------- 个人待办事项存储 ----------
+function loadCustomTodos() {
+  try {
+    let data = localStorage.getItem(CUSTOM_TODO_KEY);
+    if (!data) { tryRecoverFromBackup(); data = localStorage.getItem(CUSTOM_TODO_KEY); }
+    return data ? JSON.parse(data) : [];
+  } catch(e) { return []; }
+}
+function saveCustomTodos(todos) {
+  persist(CUSTOM_TODO_KEY, JSON.stringify(todos));
+  autoBackup();
+  syncCustomTodosToServer(todos);
+  markDirty();
+}
+
 // ---------- 启动时：从 IndexedDB 恢复（优先权威数据）----------
 async function initializeStorage() {
   try {
     const idbPatients = await idbGet(STORAGE_KEY);
     const idbBookings = await idbGet(BOOKING_KEY);
+    const idbCustomTodos = await idbGet(CUSTOM_TODO_KEY);
     const lsPatients = localStorage.getItem(STORAGE_KEY);
     const lsBookings = localStorage.getItem(BOOKING_KEY);
+    const lsCustomTodos = localStorage.getItem(CUSTOM_TODO_KEY);
 
     // 合并策略：取"数据更多"的一方为准，防止某一端被清空导致丢数据
     let patients = lsPatients;
@@ -1039,9 +1076,17 @@ async function initializeStorage() {
         if (a.length >= b.length) bookings = idbBookings;
       } catch(e) { bookings = idbBookings; }
     }
+    let customTodos = lsCustomTodos;
+    if (idbCustomTodos) {
+      try {
+        const a = JSON.parse(idbCustomTodos), b = lsCustomTodos ? JSON.parse(lsCustomTodos) : [];
+        if (a.length >= b.length) customTodos = idbCustomTodos;
+      } catch(e) { customTodos = idbCustomTodos; }
+    }
     // 回填两端，保持一致
     if (patients) { try { localStorage.setItem(STORAGE_KEY, patients); } catch(e) {} idbSet(STORAGE_KEY, patients); }
     if (bookings) { try { localStorage.setItem(BOOKING_KEY, bookings); } catch(e) {} idbSet(BOOKING_KEY, bookings); }
+    if (customTodos) { try { localStorage.setItem(CUSTOM_TODO_KEY, customTodos); } catch(e) {} idbSet(CUSTOM_TODO_KEY, customTodos); }
   } catch(e) {}
 }
 
@@ -1106,6 +1151,19 @@ async function syncToServer() {
   }
 }
 
+// 个人待办事项单独同步到云端（key: custom_todos），不影响 patients/bookings 数据结构
+async function syncCustomTodosToServer(todos) {
+  if (!sbClient) return;
+  try {
+    const { error } = await sbClient.from('app_data').upsert([
+      { key: CUSTOM_TODO_SERVER_KEY, value: todos || loadCustomTodos(), updated_at: new Date().toISOString() }
+    ]);
+    if (error) console.error('待办事项云端同步失败:', error);
+  } catch (e) {
+    console.error('待办事项云端同步异常:', e);
+  }
+}
+
 async function initFromServer() {
   if (!sbClient) return;
   try {
@@ -1121,6 +1179,11 @@ async function initFromServer() {
         const str = JSON.stringify(row.value);
         localStorage.setItem(BOOKING_KEY, str);
         idbSet(BOOKING_KEY, str);
+      }
+      if (row.key === CUSTOM_TODO_SERVER_KEY && Array.isArray(row.value)) {
+        const str = JSON.stringify(row.value);
+        localStorage.setItem(CUSTOM_TODO_KEY, str);
+        idbSet(CUSTOM_TODO_KEY, str);
       }
     });
   } catch (e) {
@@ -1139,6 +1202,7 @@ function autoBackup() {
     const backup = {
       patients: localStorage.getItem(STORAGE_KEY),
       bookings: localStorage.getItem(BOOKING_KEY),
+      customTodos: localStorage.getItem(CUSTOM_TODO_KEY),
       ts: new Date().toISOString()
     };
     localStorage.setItem(BACKUP_KEY, JSON.stringify(backup));
@@ -1156,6 +1220,7 @@ function tryRecoverFromBackup() {
     const backup = JSON.parse(backupStr);
     if (backup.patients) localStorage.setItem(STORAGE_KEY, backup.patients);
     if (backup.bookings) localStorage.setItem(BOOKING_KEY, backup.bookings);
+    if (backup.customTodos) localStorage.setItem(CUSTOM_TODO_KEY, backup.customTodos);
     console.log('已从备份恢复，备份时间:', backup.ts);
     return true;
   } catch(e) { return false; }
@@ -1197,15 +1262,44 @@ function nearestSaturday(fromDate) {
   return r;
 }
 
+// ============ 实际试戴日期 & 节点起算基准 ============
+// 实际试戴日期：优先取患者详情中录入的"试戴基线"实际日期；否则取该患者试戴基线字段
+function getActualTryOnDate(patient) {
+  const protocol = GROUP_PROTOCOLS[patient.group];
+  if (!protocol) return null;
+  const ad = patient.actualDates || {};
+  if (ad['试戴基线']) return parseDate(ad['试戴基线']);
+  if (protocol.baseline === '试戴基线') return parseDate(patient.baselineDate);
+  if (protocol.secondBaseline === '试戴基线') return parseDate(patient.secondBaselineDate);
+  return null;
+}
+
+// 软镜1周复查 / 软镜1月复查节点
+function isSoftLensShortNode(nodeName) {
+  return nodeName === '软镜1周复查' || nodeName === '软镜1月复查' || nodeName === '1周复查' || nodeName === '1月复查';
+}
+
+// 计算节点的起算日期：
+// 软镜1周复查/软镜1月复查始终取决于"实际试戴日期"；其他节点按对应基线
+function getNodeBaseDate(patient, node) {
+  const protocol = GROUP_PROTOCOLS[patient.group];
+  if (!protocol) return null;
+  if (isSoftLensShortNode(node.name)) {
+    const tryOn = getActualTryOnDate(patient);
+    if (tryOn) return tryOn;
+  }
+  return node.base === 'second'
+    ? (patient.secondBaselineDate ? parseDate(patient.secondBaselineDate) : null)
+    : parseDate(patient.baselineDate);
+}
+
 // 计算某节点"按当前基线"应得的计划日期（不受实际日期影响）
 function computePlannedDate(patient, nodeName) {
   const protocol = GROUP_PROTOCOLS[patient.group];
   if (!protocol) return null;
   const node = protocol.nodes.find(n => n.name === nodeName);
   if (!node) return null;
-  const firstBaseline = parseDate(patient.baselineDate);
-  const secondBaseline = patient.secondBaselineDate ? parseDate(patient.secondBaselineDate) : null;
-  const baseDate = node.base === 'second' ? secondBaseline : firstBaseline;
+  const baseDate = getNodeBaseDate(patient, node);
   if (!baseDate) return null;
   return formatDate(addDays(baseDate, node.offset));
 }
@@ -1221,12 +1315,10 @@ function isNodeLocked(patient, nodeName) {
 // ============ 生成随访计划 ============
 function generateSchedule(patient) {
   const protocol = GROUP_PROTOCOLS[patient.group];
-  const firstBaseline = parseDate(patient.baselineDate);
-  const secondBaseline = patient.secondBaselineDate ? parseDate(patient.secondBaselineDate) : null;
   const actualDates = patient.actualDates || {};
 
   return protocol.nodes.map(node => {
-    const baseDate = node.base === 'second' ? secondBaseline : firstBaseline;
+    const baseDate = getNodeBaseDate(patient, node);
     if (!baseDate) {
       return { name: node.name, base: node.base, offset: node.offset, waitingBaseline: true,
         scheduleDate: null, scheduleDateShort: null, scheduleWeekday: null, isSaturday: false,
@@ -1513,7 +1605,18 @@ function saveNodeActualDate(patientId, nodeName) {
   } else {
     // 真正偏离计划 → 记为实际日期
     patient.actualDates[nodeName] = date;
-    showToast('复查日期已更新（已锁定，不随基线变化）');
+    if (nodeName === '试戴基线') {
+      // 实际试戴日期变更：软镜1周复查 / 软镜1月复查 始终以实际试戴日期为准，自动按新日期重算
+      const proto = GROUP_PROTOCOLS[patient.group];
+      if (proto) {
+        proto.nodes.forEach(n => {
+          if (isSoftLensShortNode(n.name) && patient.actualDates[n.name]) delete patient.actualDates[n.name];
+        });
+      }
+      showToast('实际试戴日期已更新，软镜1周/1月复查已按新日期自动重算');
+    } else {
+      showToast('复查日期已更新（已锁定，不随基线变化）');
+    }
   }
   savePatients(patients);
   showPatientDetail(patientId);
@@ -2125,6 +2228,81 @@ function confirmDeleteBooking(bookingId) {
   showModal('confirmModal');
 }
 
+// ============ 个人待办事项（记录，打开「本周已约」直接可见） ============
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function openCustomTodoModal() {
+  const contentEl = document.getElementById('customTodoContent');
+  if (!contentEl) return;
+  contentEl.value = '';
+  showModal('customTodoModal');
+  setTimeout(() => { try { contentEl.focus(); } catch(e) {} }, 250);
+}
+
+function saveCustomTodo() {
+  const contentEl = document.getElementById('customTodoContent');
+  if (!contentEl) return;
+  const content = contentEl.value.trim();
+  if (!content) { showToast('请输入待办内容'); return; }
+  const todos = loadCustomTodos();
+  todos.push({
+    id: 'ct_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    content: content,
+    done: false,
+    createdAt: new Date().toISOString()
+  });
+  saveCustomTodos(todos);
+  closeModal('customTodoModal');
+  showToast('📝 待办事项已保存');
+  renderCustomTodos();
+}
+
+function toggleCustomTodo(id) {
+  const todos = loadCustomTodos();
+  const t = todos.find(x => x.id === id);
+  if (!t) return;
+  t.done = !t.done;
+  saveCustomTodos(todos);
+  renderCustomTodos();
+}
+
+function deleteCustomTodo(id) {
+  if (!confirm('确定删除这条待办事项吗？')) return;
+  saveCustomTodos(loadCustomTodos().filter(x => x.id !== id));
+  renderCustomTodos();
+  showToast('已删除');
+}
+
+function renderCustomTodos() {
+  const listEl = document.getElementById('customTodoList');
+  if (!listEl) return;
+
+  const todos = loadCustomTodos().slice().sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;          // 未完成在前
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return ta - tb;                                          // 先记录的在前
+  });
+  const pending = todos.filter(t => !t.done);
+
+  if (todos.length === 0) {
+    listEl.innerHTML = `<div style="text-align:center; padding:14px; font-size:12px; color:var(--gray-500); background:white; border-radius:10px; margin-bottom:12px;">暂无待办事项，点击上方「记录待办事项」添加</div>`;
+    return;
+  }
+
+  const itemsHtml = todos.map(t => `<div class="todo-item ct-item ${t.done ? 'done' : ''}">
+      <div class="todo-checkbox ${t.done ? 'checked' : ''}" onclick="toggleCustomTodo('${t.id}')"></div>
+      <div class="todo-content">
+        <div class="todo-title">${escapeHtml(t.content)}</div>
+      </div>
+      <button class="ct-del-btn" onclick="deleteCustomTodo('${t.id}')" title="删除">🗑️</button>
+    </div>`).join('');
+
+  listEl.innerHTML = `<div class="section-title" style="margin-top:4px;">📝 我的待办事项 <span style="font-size:12px; font-weight:500; color:var(--gray-500);">（未完成 ${pending.length} 条）</span></div>${itemsHtml}`;
+}
+
 // ============ 检查结果弹窗 ============
 function toggleExamRecord(recordId) {
   const el = document.getElementById(recordId);
@@ -2273,7 +2451,7 @@ function switchSubTab(tab, el) {
   el.classList.add('active');
   document.getElementById('subtab-pending').style.display = tab === 'pending' ? 'block' : 'none';
   document.getElementById('subtab-booked').style.display = tab === 'booked' ? 'block' : 'none';
-  if (tab === 'booked') renderBooked();
+  if (tab === 'booked') { renderBooked(); renderCustomTodos(); }
 }
 
 // ============ 筛选 ============
@@ -2297,7 +2475,7 @@ function switchTab(tab) {
   document.getElementById('tab-' + tab).classList.add('active');
   document.querySelectorAll('.nav-item')[tab === 'todo' ? 0 : tab === 'patients' ? 1 : 2].classList.add('active');
   if (tab === 'patients') renderPatients();
-  if (tab === 'todo') { renderTodoList(); if (currentSubTab === 'booked') renderBooked(); }
+  if (tab === 'todo') { renderTodoList(); if (currentSubTab === 'booked') { renderBooked(); renderCustomTodos(); } }
 }
 
 // ============ 弹窗 ============
@@ -2320,7 +2498,8 @@ function buildBackupPayload() {
     version: 1,
     exportedAt: new Date().toISOString(),
     patients: loadPatients(),
-    bookings: loadBookings()
+    bookings: loadBookings(),
+    customTodos: loadCustomTodos()
   };
 }
 
@@ -2447,8 +2626,9 @@ function importBackup(event) {
       }
       savePatients(backup.patients);
       saveBookings(backup.bookings || []);
+      if (backup.customTodos && Array.isArray(backup.customTodos)) saveCustomTodos(backup.customTodos);
       showToast(`已导入 ${backup.patients.length} 条患者数据`);
-      renderPatients(); renderTodoList(); if (currentSubTab === 'booked') renderBooked();
+      renderPatients(); renderTodoList(); renderCustomTodos(); if (currentSubTab === 'booked') renderBooked();
     } catch(err) {
       showToast('备份文件解析失败：' + err.message);
     }
@@ -2499,9 +2679,10 @@ function doRestoreFromText() {
   if (!confirm(`确定用这段备份恢复吗？\n备份时间：${backup.exportedAt || '未知'}\n患者数量：${backup.patients.length}\n预约数量：${(backup.bookings||[]).length}\n\n将覆盖当前所有数据！`)) return;
   savePatients(backup.patients);
   saveBookings(backup.bookings || []);
+  if (backup.customTodos && Array.isArray(backup.customTodos)) saveCustomTodos(backup.customTodos);
   document.getElementById('restoreTextOverlay').classList.remove('show');
   showToast(`✅ 已恢复 ${backup.patients.length} 条患者数据`);
-  renderPatients(); renderTodoList(); if (currentSubTab === 'booked') renderBooked();
+  renderPatients(); renderTodoList(); renderCustomTodos(); if (currentSubTab === 'booked') renderBooked();
   updateBackupStatus(); showDataModeBanner();
 }
 
@@ -2584,6 +2765,7 @@ function clearAllData() {
   await initFromServer();    // 服务器模式：拉取最新数据
   renderTodoList();
   renderPatients();
+  renderCustomTodos();
   updateBackupStatus();
   showDataModeBanner();
 })();
