@@ -687,6 +687,17 @@ body {
 
 <!-- 患者管理 -->
 <div id="tab-patients" class="content">
+  <div class="card" style="padding:12px; margin-bottom:12px;">
+    <div style="font-size:14px; font-weight:600; color:var(--gray-700); margin-bottom:8px;">📅 时间段随访查询</div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <input type="date" id="rangeStart" style="flex:1; min-width:120px; padding:8px; font-size:13px; border:1.5px solid var(--gray-200); border-radius:8px;" onchange="renderRangeQuery()">
+      <span style="color:var(--gray-500); font-size:13px;">至</span>
+      <input type="date" id="rangeEnd" style="flex:1; min-width:120px; padding:8px; font-size:13px; border:1.5px solid var(--gray-200); border-radius:8px;" onchange="renderRangeQuery()">
+      <button class="btn btn-primary btn-sm" style="padding:8px 14px;" onclick="renderRangeQuery()">查询</button>
+    </div>
+    <div style="font-size:11px; color:var(--gray-500); margin-top:6px;">输入开始和结束日期，查看该时间段内有哪些患者需要做哪些随访检查（已预约的按预约日期算）</div>
+    <div id="rangeQueryResult" style="margin-top:10px;"></div>
+  </div>
   <div class="search-box">
     <span class="search-icon">🔍</span>
     <input type="text" id="searchInput" placeholder="搜索患者编号或组别..." oninput="renderPatients()">
@@ -1677,11 +1688,101 @@ function updateBaselineLabel() {
   } else { label.textContent = '基线时间 *'; info.innerHTML = ''; }
 }
 
+// ============ 时间段随访查询 ============
+// 输入起止日期，列出该时间段内需要做的随访检查（已预约的按预约日期）
+function renderRangeQuery() {
+  const startEl = document.getElementById('rangeStart');
+  const endEl = document.getElementById('rangeEnd');
+  const resultEl = document.getElementById('rangeQueryResult');
+  if (!startEl || !endEl || !resultEl) return;
+
+  const s = startEl.value, e = endEl.value;
+  if (!s || !e) {
+    resultEl.innerHTML = `<div style="font-size:12px; color:var(--gray-400); text-align:center; padding:6px 0;">请选择开始日期和结束日期</div>`;
+    return;
+  }
+  if (s > e) {
+    resultEl.innerHTML = `<div style="font-size:12px; color:var(--danger); text-align:center; padding:6px 0;">开始日期不能晚于结束日期</div>`;
+    return;
+  }
+
+  const startDate = parseDate(s), endDate = parseDate(e);
+  const patients = loadPatients();
+  const bookings = loadBookings();
+  const items = [];
+
+  patients.forEach(p => {
+    const schedule = generateSchedule(p);
+    schedule.forEach(node => {
+      if (node.waitingBaseline || !node.scheduleDate) return;
+      const bk = bookings.find(b => b.patientId === p.id && b.nodeName === node.name && !b.isManual);
+      const isDone = !!(p.completed && p.completed[`done_${node.name}`]);
+      // 已预约的按实际预约日期算，否则按计划/实际日期
+      const dateStr = bk && bk.bookDate ? bk.bookDate : node.scheduleDate;
+      const d = parseDate(dateStr);
+      if (!d || d < startDate || d > endDate) return;
+      items.push({
+        patientId: p.id, group: p.group, nodeName: node.name,
+        dateStr: dateStr, date: d, isDone: isDone,
+        booking: bk || null,
+        status: isDone ? 'done' : getNodeStatus(node, p)
+      });
+    });
+  });
+
+  if (items.length === 0) {
+    resultEl.innerHTML = `<div style="font-size:12px; color:var(--gray-500); text-align:center; padding:10px 0; background:var(--gray-50); border-radius:8px;">该时间段内没有随访检查安排</div>`;
+    return;
+  }
+
+  items.sort((a, b) => (a.date - b.date) || String(a.patientId).localeCompare(String(b.patientId)));
+
+  // 按日期分组
+  const groups = [];
+  items.forEach(it => {
+    const key = it.dateStr;
+    let g = groups.find(x => x.key === key);
+    if (!g) { g = { key, date: it.date, items: [] }; groups.push(g); }
+    g.items.push(it);
+  });
+  const patientSet = new Set(items.map(i => i.patientId));
+
+  const groupsHtml = groups.map(g => {
+    const rows = g.items.map(it => {
+      const proto = GROUP_PROTOCOLS[it.group];
+      let tag = '';
+      if (it.booking) {
+        tag = `<span class="status-badge status-booked" style="font-size:10px;">已约 ${it.booking.bookTime || ''}</span>`;
+      } else if (it.isDone) {
+        tag = `<span class="status-badge status-done" style="font-size:10px;">已完成</span>`;
+      } else {
+        tag = `<span class="status-badge ${statusClass(it.status)}" style="font-size:10px;">${statusLabel(it.status)}</span>`;
+      }
+      return `<div style="display:flex; align-items:center; gap:6px; padding:7px 8px; background:white; border-radius:8px; margin-bottom:4px; cursor:pointer; ${it.isDone && !it.booking ? 'opacity:0.6;' : ''}" onclick="showPatientDetail('${it.patientId}')">
+        <span style="font-weight:600; font-size:13px; min-width:60px;">${it.patientId}</span>
+        <span class="group-badge g${it.group}" style="font-size:10px;">${proto ? proto.name : it.group + '组'}</span>
+        <span style="font-size:13px; color:var(--gray-700); flex:1;">${it.nodeName}</span>
+        ${tag}
+      </div>`;
+    }).join('');
+    return `<div style="margin-bottom:8px;">
+      <div style="font-size:12px; font-weight:600; color:var(--gray-600); margin-bottom:4px; padding-left:2px;">${formatDateShort(g.date)} ${getWeekday(g.date)} <span style="font-weight:500; color:var(--gray-400);">· ${g.items.length} 项</span></div>
+      ${rows}
+    </div>`;
+  }).join('');
+
+  resultEl.innerHTML = `<div style="padding:10px; background:var(--gray-50); border-radius:8px;">
+    <div style="font-size:12px; color:var(--gray-600); margin-bottom:8px;">共 <strong>${items.length}</strong> 项检查，涉及 <strong>${patientSet.size}</strong> 位患者</div>
+    ${groupsHtml}
+  </div>`;
+}
+
 // ============ 渲染患者列表 ============
 function renderPatients() {
   const search = document.getElementById('searchInput').value.toLowerCase().trim();
   const patients = loadPatients();
   const list = document.getElementById('patientList');
+  renderRangeQuery();
   let filtered = patients;
   if (currentPatientFilter !== 'all') filtered = filtered.filter(p => p.group === currentPatientFilter);
   if (search) filtered = filtered.filter(p => p.id.toLowerCase().includes(search) || p.group.includes(search) || ('第'+p.group+'组').includes(search));
@@ -1945,7 +2046,17 @@ function renderTodoList() {
   else if (currentTodoFilter === 'done') filtered = todos.filter(t => t.isDone);
   else filtered = todos.filter(t => t.isDone || t.status === 'window' || t.status === 'overdue');
 
-  filtered.sort((a, b) => { if (a.isDone !== b.isDone) return a.isDone ? 1 : -1; return parseDate(a.scheduleDate) - parseDate(b.scheduleDate); });
+  // 未完成：按日期由近到远（升序）；已完成：按距今天由近到远（最近的排前面）
+  filtered.sort((a, b) => {
+    if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
+    const da = parseDate(a.scheduleDate), db = parseDate(b.scheduleDate);
+    if (a.isDone) {
+      const distA = Math.abs(da - todayDate), distB = Math.abs(db - todayDate);
+      if (distA !== distB) return distA - distB;
+      return db - da;
+    }
+    return da - db;
+  });
 
   const list = document.getElementById('todoList');
   if (filtered.length === 0) { list.innerHTML = `<div class="empty-state"><div class="icon">🎉</div><div class="text">${currentTodoFilter === 'done' ? '还没有已完成的随访' : '暂无待办随访，一切就绪'}</div></div>`; return; }
